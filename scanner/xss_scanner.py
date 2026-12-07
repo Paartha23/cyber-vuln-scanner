@@ -1,51 +1,159 @@
+
 import requests
+import secrets
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 
-# Common XSS test payload
-XSS_PAYLOAD = "<script>alert('XSS')</script>"
+# Configuration
+REQUEST_TIMEOUT = 10
+MAX_RESPONSE_SIZE = 1_000_000  # 1 MB
 
-def is_reflected(response_text, payload):
-    return payload in response_text
 
-def test_xss(url):
-    print("\n🧪 XSS Scanner:")
+def validate_url(url):
+    """Validate the target URL before scanning."""
+    parsed = urlparse(url)
 
-    parsed_url = urlparse(url)
-    query_params = parse_qs(parsed_url.query)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only HTTP and HTTPS URLs are supported.")
 
-    if not query_params:
-        print("[!] No query parameters found. XSS scanner works only on URLs like ?q=search")
-        return
+    if not parsed.netloc or not parsed.hostname:
+        raise ValueError("Invalid URL.")
 
-    vulnerable = False
+    if parsed.username or parsed.password:
+        raise ValueError("URLs containing credentials are not supported.")
 
-    # Inject payload into each parameter
-    for param in query_params:
-        original_value = query_params[param][0]
-        query_params[param] = XSS_PAYLOAD
+    return parsed
 
-        # Build new URL with injected payload
-        new_query = urlencode(query_params, doseq=True)
-        new_url = urlunparse(parsed_url._replace(query=new_query))
 
-        print(f"[*] Testing: {new_url}")
+def get_response_text(response):
+    """Read a limited amount of response content."""
+    content = bytearray()
 
-        try:
-            response = requests.get(new_url)
-            if is_reflected(response.text, XSS_PAYLOAD):
-                print(f"[❌] Potential XSS vulnerability in parameter: {param}")
-                vulnerable = True
-            else:
-                print(f"[✅] Parameter '{param}' appears safe.")
-        except Exception as e:
-            print(f"[!] Error scanning parameter '{param}': {e}")
+    for chunk in response.iter_content(chunk_size=8192):
+        content.extend(chunk)
 
-        # Reset value for next param
-        query_params[param] = original_value
+        if len(content) > MAX_RESPONSE_SIZE:
+            raise ValueError("Response exceeded the 1 MB scanning limit.")
 
-    if not vulnerable:
-        print("[+] No reflected XSS detected.")
+    return content.decode(response.encoding or "utf-8", errors="replace")
+
 
 def scan_xss(url):
-    # your logic...
-    print("[+] No reflected XSS detected.")
+    """
+    Check whether unique test markers are reflected in URL parameters.
+
+    Reflection is an indicator, not proof of executable XSS.
+    """
+
+    findings = []
+
+    try:
+        parsed_url = validate_url(url)
+    except ValueError as error:
+        return [{
+            "type": "error",
+            "message": str(error)
+        }]
+
+    query_params = parse_qs(
+        parsed_url.query,
+        keep_blank_values=True
+    )
+
+    if not query_params:
+        return [{
+            "type": "info",
+            "message": "No URL query parameters found to test."
+        }]
+
+    print("\n[+] Starting XSS reflection scan...")
+
+    for param in query_params:
+
+        # Generate a unique, harmless test marker.
+        marker = "xss_probe_" + secrets.token_hex(6)
+
+        # Preserve the original parameter values.
+        test_params = {
+            key: values.copy()
+            for key, values in query_params.items()
+        }
+
+        # Replace one value at a time.
+        test_params[param][0] = marker
+
+        test_query = urlencode(test_params, doseq=True)
+
+        test_url = urlunparse(
+            parsed_url._replace(query=test_query)
+        )
+
+        print(f"[*] Testing parameter: {param}")
+
+        try:
+            response = requests.get(
+                test_url,
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
+                stream=True,
+                headers={
+                    "User-Agent": "CyberVulnScanner/1.0"
+                }
+            )
+
+            try:
+                response_text = get_response_text(response)
+                status_code = response.status_code
+            finally:
+                response.close()
+
+            if marker in response_text:
+
+                finding = {
+                    "type": "potential_xss",
+                    "parameter": param,
+                    "severity": "Medium",
+                    "status": "Reflected input detected",
+                    "evidence": marker,
+                    "url": test_url,
+                    "description": (
+                        "The supplied test marker was found in the "
+                        "HTTP response. Further browser-based testing "
+                        "is required to determine whether it creates "
+                        "an executable XSS vulnerability."
+                    )
+                }
+
+                findings.append(finding)
+
+                print(
+                    f"[!] Reflected input detected in parameter: {param}"
+                )
+
+            else:
+                print(
+                    f"[-] No reflection detected in parameter: {param}"
+                )
+
+        except requests.RequestException as error:
+            findings.append({
+                "type": "error",
+                "parameter": param,
+                "message": str(error)
+            })
+
+        except ValueError as error:
+            findings.append({
+                "type": "error",
+                "parameter": param,
+                "message": str(error)
+            })
+
+    if not any(f.get("type") == "potential_xss" for f in findings):
+        findings.append({
+            "type": "info",
+            "message": "No reflected test markers were detected."
+        })
+
+    print("[+] XSS reflection scan completed.")
+
+    return findings

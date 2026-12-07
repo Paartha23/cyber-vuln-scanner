@@ -1,34 +1,84 @@
+
 <!DOCTYPE html>
 <html>
 <head>
     <title>Scan Results</title>
+
     <style>
         body {
             font-family: Arial, sans-serif;
             margin: 40px;
+            background-color: #f8f9fa;
+            color: #333;
         }
+
         h2 {
             color: #333;
         }
+
         ul {
             margin-left: 20px;
         }
+
         li {
-            margin-bottom: 5px;
+            margin-bottom: 8px;
         }
+
         .section {
             margin-bottom: 30px;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
         }
+
         a {
             color: blue;
         }
+
+        .finding {
+            padding: 12px;
+            margin-bottom: 12px;
+            border-left: 4px solid #f0ad4e;
+            background: #fff8e8;
+            border-radius: 4px;
+        }
+
+        .info {
+            padding: 12px;
+            background: #eaf4ff;
+            border-left: 4px solid #3498db;
+            border-radius: 4px;
+        }
+
+        .error {
+            padding: 12px;
+            background: #fff0f0;
+            border-left: 4px solid #dc3545;
+            border-radius: 4px;
+        }
+
+        .safe {
+            color: #198754;
+        }
+
+        .severity {
+            font-weight: bold;
+        }
+
+        code {
+            overflow-wrap: anywhere;
+        }
     </style>
 </head>
+
 <body>
+
     <h1>Scan Results for: {{ url }}</h1>
 
+    <!-- Technology Detection -->
     <div class="section">
-        <h2>🔍 Tech Stack Headers:</h2>
+        <h2>🔍 Technology Detection</h2>
+
         {% if headers %}
             <ul>
                 {% for header in headers %}
@@ -36,39 +86,103 @@
                 {% endfor %}
             </ul>
         {% else %}
-            <p>No tech stack headers detected.</p>
+            <p>No technology information detected.</p>
         {% endif %}
     </div>
 
+    <!-- Security Headers -->
     <div class="section">
-        <h2>🛡️ Security Headers:</h2>
+        <h2>🛡️ Security Headers</h2>
+
         {% if security_headers %}
             <ul>
                 {% for header, status in security_headers.items() %}
-                    <li><strong>{{ header }}</strong>: {{ status }}</li>
+                    <li>
+                        <strong>{{ header }}</strong>: {{ status }}
+                    </li>
                 {% endfor %}
             </ul>
         {% else %}
-            <p>No security headers found.</p>
+            <p>No security header information available.</p>
         {% endif %}
     </div>
 
+    <!-- XSS Scan Results -->
     <div class="section">
-        <h2>🚫 XSS Result:</h2>
+        <h2>🚫 XSS Scan Results</h2>
+
         {% if xss_result %}
-            <ul>
-                {% for xss in xss_result %}
-                    <li>{{ xss }}</li>
-                {% endfor %}
-            </ul>
+
+            {% for xss in xss_result %}
+
+                {% if xss.type == "potential_xss" %}
+
+                    <div class="finding">
+                        <h3>⚠️ Potential XSS Indicator Found</h3>
+
+                        <p>
+                            <strong>Parameter:</strong>
+                            {{ xss.parameter }}
+                        </p>
+
+                        <p>
+                            <strong>Severity:</strong>
+                            <span class="severity">{{ xss.severity }}</span>
+                        </p>
+
+                        <p>
+                            <strong>Status:</strong>
+                            {{ xss.status }}
+                        </p>
+
+                        <p>
+                            <strong>Description:</strong>
+                            {{ xss.description }}
+                        </p>
+
+                        <p>
+                            <strong>Evidence:</strong>
+                            <code>{{ xss.evidence }}</code>
+                        </p>
+                    </div>
+
+                {% elif xss.type == "info" %}
+
+                    <div class="info">
+                        ℹ️ {{ xss.message }}
+                    </div>
+
+                {% elif xss.type == "error" %}
+
+                    <div class="error">
+                        ❌ {{ xss.message }}
+                    </div>
+
+                {% endif %}
+
+            {% endfor %}
+
         {% else %}
-            <p>No XSS vulnerabilities detected.</p>
+
+            <p class="safe">
+                No XSS scan results available.
+            </p>
+
         {% endif %}
     </div>
 
+    <!-- Report Download -->
     <div class="section">
         <h2>📄 Download Report</h2>
-        <a href="{{ report_path }}" download>Download HTML Report</a>
+
+        {% if report_path %}
+            <a href="{{ report_path }}" download>
+                Download HTML Report
+            </a>
+        {% else %}
+            <p>Report is not available.</p>
+        {% endif %}
     </div>
+
 </body>
 </html>
